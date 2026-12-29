@@ -445,12 +445,15 @@ export const register: Register = (on, options) => {
     const left = s.ctxTokens !== null && s.ctxWindow > 0 ? `${compact(Math.max(0, s.ctxWindow - s.ctxTokens))} left` : ''
     const counts = agentCounts(s.agents)
     const last = s.lastTurn && !s.running ? `✓ ${clock(s.lastTurn.ms)} · ${s.lastTurn.edits} edit${s.lastTurn.edits === 1 ? '' : 's'}` : ''
+    // A short terminal keeps the transcript: fewer agent rows.
+    const rows = e.viewport?.rows ?? 50
+    const agents = visibleAgents(s.agents).slice(0, rows < 30 ? 2 : rows < 40 ? 4 : 6)
     return (
       <els.Client
         key={`card-${faults}`}
         module="./card.tsx"
         width={W}
-        height={cardRows(W, s.agents)}
+        height={cardRows(W, agents)}
         props={{
           width: W,
           now,
@@ -479,7 +482,7 @@ export const register: Register = (on, options) => {
           edits: s.edits,
           activity: s.running ? s.activity : '',
           last,
-          agents: visibleAgents(s.agents),
+          agents,
           agentsRunning: counts.running,
           agentsTotal: counts.total,
         }}

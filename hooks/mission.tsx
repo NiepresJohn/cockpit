@@ -56,16 +56,19 @@ export const mission = (els: any, s: State, now: number, width: number, ascii: b
   const running = s.agents.filter(a => a.status === 'running').length
   const glyph = { running: ascii ? '*' : '●', done: ascii ? '+' : '✓', failed: ascii ? 'x' : '✕', stopped: ascii ? '#' : '■' } as const
   // Names and clocks are on the card; here: how the agents hang off the main loop, and what each one costs.
+  const wide = inner >= 50
+  const mid = inner >= 36
+  const nameCol = Math.max(6, inner - (wide ? 34 : mid ? 18 : 10))
   const swarm = panel(`01 // agent swarm  ${running} running`, [
     line(<Text color={C.cyan} bold>{`${ascii ? '@' : '◉'} main`}</Text>),
     ...shown.map((a, i) =>
-      line(<Text color={a.status === 'running' ? mark[a.status] : C.faint}>{i === shown.length - 1 ? (ascii ? '`-' : '└─') : ascii ? '|-' : '├─'}</Text>, <Text color={mark[a.status]}>{`${glyph[a.status]} `}</Text>, <Text color={C.text}>{clip(a.name, Math.max(8, inner - 34)).padEnd(Math.max(8, inner - 34))}</Text>, dim(` ${clip(a.tool || '—', 6).padEnd(6)} ${String(a.steps).padStart(3)}st ${compact(a.ctx).padStart(5)} `), <Text color={mark[a.status]}>{spark((a.trail ?? []).slice(-8))}</Text>),
+      line(<Text color={a.status === 'running' ? mark[a.status] : C.faint}>{i === shown.length - 1 ? (ascii ? '`-' : '└─') : ascii ? '|-' : '├─'}</Text>, <Text color={mark[a.status]}>{`${glyph[a.status]} `}</Text>, <Text color={C.text}>{clip(a.name, nameCol).padEnd(nameCol)}</Text>, dim(`${wide ? ` ${clip(a.tool || '—', 6).padEnd(6)}` : ''}${mid ? ` ${String(a.steps).padStart(3)}st` : ''} ${compact(a.ctx).padStart(5)}`), <Text color={mark[a.status]}>{wide ? ` ${spark((a.trail ?? []).slice(-8))}` : ''}</Text>),
     ),
   ])
 
   const from = Math.min(now - 60000, ...shown.map(a => a.since))
   const nameW = Math.min(18, Math.floor(inner / 3))
-  const track = Math.max(8, inner - nameW - 8)
+  const track = Math.max(4, inner - nameW - 8)
   const gantt = panel(
     '02 // activity timeline',
     shown.length === 0
@@ -81,16 +84,18 @@ export const mission = (els: any, s: State, now: number, width: number, ascii: b
     '03 // live tool stream',
     s.log.length === 0
       ? [dim('no tool calls yet')]
-      : s.log.slice(0, 10).map(l => line(<Text color={TAGS[l.tag] ?? C.green} bold>{l.tag.padEnd(6)}</Text>, dim(clip(l.who, inner < 60 ? 10 : 14).padEnd(inner < 60 ? 11 : 15)), <Text color={C.text}>{l.msg}</Text>)),
+      : s.log.slice(0, 10).map(l => line(<Text color={TAGS[l.tag] ?? C.green} bold>{l.tag.padEnd(6)}</Text>, dim(inner < 34 ? '' : clip(l.who, inner < 60 ? 10 : 14).padEnd(inner < 60 ? 11 : 15)), <Text color={C.text}>{l.msg}</Text>)),
   )
 
   const w = s.where
   const diffRows = [
     ...(w.files.length === 0 ? [dim('no uncommitted changes')] : []),
     ...w.files.map(f => {
-      const adds = Math.round((f.add / (f.add + f.del || 1)) * 6)
-      const pathW = Math.max(10, inner - 20)
-      return line(dim(clip(f.path, pathW).padEnd(pathW + 1)), <Text color={C.green}>{`+${f.add} `}</Text>, <Text color={C.red}>{`-${f.del} `}</Text>, <Text color={C.green}>{on.repeat(adds)}</Text>, <Text color={C.red}>{on.repeat(f.add + f.del > 0 ? 6 - adds : 0)}</Text>)
+      const counts = [`+${f.add} `, `-${f.del} `] as const
+      const barW = inner >= 34 ? 6 : 0
+      const adds = Math.round((f.add / (f.add + f.del || 1)) * barW)
+      const pathW = Math.max(6, inner - counts[0].length - counts[1].length - barW - 1)
+      return line(dim(clip(f.path, pathW).padEnd(pathW + 1)), <Text color={C.green}>{counts[0]}</Text>, <Text color={C.red}>{counts[1]}</Text>, <Text color={C.green}>{on.repeat(adds)}</Text>, <Text color={C.red}>{on.repeat(f.add + f.del > 0 ? barW - adds : 0)}</Text>)
     }),
   ]
 
@@ -101,8 +106,9 @@ export const mission = (els: any, s: State, now: number, width: number, ascii: b
       ? [dim('no files touched yet')]
       : top.map((t, i) => {
           const color = [C.red, C.amber, C.purple, C.cyan, C.green][i]!
-          const pathW = Math.max(10, inner - 18)
-          return line(dim(clip(t.path, pathW).padEnd(pathW + 1)), ...bar((t.hits / top[0]!.hits) * 100, 12, color), <Text color={color}>{` ${t.hits}`}</Text>)
+          const barW = inner >= 32 ? 12 : 4
+          const pathW = Math.max(6, inner - barW - 6)
+          return line(dim(clip(t.path, pathW).padEnd(pathW + 1)), ...bar((t.hits / top[0]!.hits) * 100, barW, color), <Text color={color}>{` ${t.hits}`}</Text>)
         }),
   )
 
