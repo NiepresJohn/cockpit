@@ -12,7 +12,15 @@ export type Agent = {
   endAt: number | null
   steps: number
   ctx: number
+  /** Context tokens after each recent step, oldest first. */
+  trail?: number[]
 }
+export type Tests = { pass: number; fail: number; cmd: string }
+export type Task = { id: string; title: string; status: 'queued' | 'running' | 'done' }
+export type Ask = { who: string; msg: string }
+export type Sample = { at: number; v: number }
+export type Quota = { at: number; five: number | null; week: number | null }
+export type Fx = { kind: 'boot' | 'burst'; n: number }
 export type DiffFile = { path: string; add: number; del: number }
 export type LogEntry = { tag: string; who: string; msg: string }
 export type Touch = { path: string; hits: number }
@@ -41,6 +49,15 @@ export type State = {
   /** Newest first. */
   log: LogEntry[]
   touches: Touch[]
+  tests: Tests | null
+  tasks: Task[]
+  asks: Ask[]
+  /** New tokens per model step. */
+  burn: Sample[]
+  quota: Quota[]
+  /** `git log --graph` lines. */
+  graph: string[]
+  fx: Fx | null
 }
 
 export const LOG_LEN = 30
@@ -68,6 +85,13 @@ export const EMPTY: State = {
   startedAt: 0,
   log: [],
   touches: [],
+  tests: null,
+  tasks: [],
+  asks: [],
+  burn: [],
+  quota: [],
+  graph: [],
+  fx: null,
 }
 
 /** Tokyo-night palette, the one Cockpit ships with. */
@@ -141,6 +165,7 @@ export const restore = (stored: unknown): State => {
         endAt: typeof a.endAt === 'number' ? a.endAt : null,
         steps: typeof a.steps === 'number' ? a.steps : 0,
         ctx: typeof a.ctx === 'number' ? a.ctx : 0,
+        ...(Array.isArray(a.trail) ? { trail: a.trail.filter((n: unknown): n is number => typeof n === 'number') } : {}),
       })),
     lastTurn: rec(s.lastTurn) && typeof s.lastTurn.ms === 'number' && typeof s.lastTurn.edits === 'number' ? { ms: s.lastTurn.ms, edits: s.lastTurn.edits } : null,
     hist: Array.isArray(s.hist) ? s.hist.filter((n): n is number => typeof n === 'number' && Number.isFinite(n)) : [],
@@ -149,6 +174,13 @@ export const restore = (stored: unknown): State => {
     startedAt: num('startedAt'),
     log: (Array.isArray(s.log) ? s.log : []).filter(x => rec(x) && typeof x.tag === 'string' && typeof x.who === 'string' && typeof x.msg === 'string') as LogEntry[],
     touches: (Array.isArray(s.touches) ? s.touches : []).filter(x => rec(x) && typeof x.path === 'string' && typeof x.hits === 'number') as Touch[],
+    tests: rec(s.tests) && typeof s.tests.pass === 'number' && typeof s.tests.fail === 'number' ? { pass: s.tests.pass, fail: s.tests.fail, cmd: String(s.tests.cmd ?? '') } : null,
+    tasks: (Array.isArray(s.tasks) ? s.tasks : []).filter(x => rec(x) && typeof x.id === 'string' && typeof x.title === 'string' && ['queued', 'running', 'done'].includes(x.status as string)) as Task[],
+    asks: (Array.isArray(s.asks) ? s.asks : []).filter(x => rec(x) && typeof x.who === 'string' && typeof x.msg === 'string') as Ask[],
+    burn: (Array.isArray(s.burn) ? s.burn : []).filter(x => rec(x) && typeof x.at === 'number' && typeof x.v === 'number') as Sample[],
+    quota: (Array.isArray(s.quota) ? s.quota : []).filter(x => rec(x) && typeof x.at === 'number') as Quota[],
+    graph: Array.isArray(s.graph) ? s.graph.filter((x): x is string => typeof x === 'string') : [],
+    fx: rec(s.fx) && (s.fx.kind === 'boot' || s.fx.kind === 'burst') && typeof s.fx.n === 'number' ? { kind: s.fx.kind, n: s.fx.n } : null,
   }
 }
 
@@ -397,4 +429,51 @@ export const dirHint = (call: unknown): string => {
   }
   const m = /^\s*cd\s+(?:"([^"]+)"|'([^']+)'|([^\s;&|]+))(?=\s*(?:&&|;|$))/.exec(text(input.command).slice(0, 4000))
   return cleanDir(m?.[1] ?? m?.[2] ?? m?.[3] ?? '')
+}
+
+/** Pass and fail counts from a test runner's output; null when the command was not a test run or printed none. */
+export const parseTests = (cmd: string, out: string): Tests | null => {
+  if (!/\b(test|tests|jest|vitest|pytest|playwright|mocha|rspec)\b/i.test(cmd)) return null
+  const last = (word: string) => {
+    // "12 passed", " 39 pass", "# pass 12", "Tests: 3 failed, 9 passed": the last mention is the summary.
+    const all = [...out.slice(-8000).matchAll(new RegExp(`(\\d+)[ \\t]+${word}(?:ed|ing)?\\b|\\b${word}[ \\t]+(\\d+)`, 'gi'))]
+    const m = all[all.length - 1]
+    return m ? Number(m[1] ?? m[2]) : null
+  }
+  const pass = last('pass')
+  const fail = last('fail')
+  return pass === null && fail === null ? null : { pass: pass ?? 0, fail: fail ?? 0, cmd: clip(cmd, 60) }
+}
+
+/** Fold a task-list tool call into the board. `id` is what TaskCreate answered with. */
+export const applyTask = (tasks: Task[], tool: string, input: unknown, id: string): Task[] => {
+  const i = (typeof input === 'object' && input !== null ? input : {}) as Record<string, unknown>
+  const status = (v: unknown): Task['status'] => (v === 'in_progress' ? 'running' : v === 'completed' ? 'done' : 'queued')
+  if (tool === 'TodoWrite' && Array.isArray(i.todos))
+    return i.todos.slice(0, 20).map((t, n) => ({ id: String(n), title: clip(scrub(String(t?.content ?? '')), 60), status: status(t?.status) }))
+  if (tool === 'TaskCreate' && typeof i.subject === 'string') return [...tasks, { id: id || String(tasks.length + 1), title: clip(scrub(i.subject), 60), status: 'queued' as const }].slice(-20)
+  if (tool === 'TaskUpdate')
+    return i.status === 'deleted'
+      ? tasks.filter(t => t.id !== String(i.taskId))
+      : tasks.map(t => (t.id === String(i.taskId) && i.status ? { ...t, status: status(i.status) } : t))
+  return tasks
+}
+
+/** Minutes until a limit reaches 100% at the rate seen across the samples; null when it is not rising. */
+export const runout = (quota: Quota[], key: 'five' | 'week'): number | null => {
+  const seen = quota.filter(q => typeof q[key] === 'number')
+  const a = seen[0]
+  const b = seen[seen.length - 1]
+  if (!a || !b || b.at - a.at < 60000 || b[key]! <= a[key]!) return null
+  return Math.round(((100 - b[key]!) / (b[key]! - a[key]!)) * ((b.at - a.at) / 60000))
+}
+
+/** Tokens per minute, one bucket per minute, the newest last. */
+export const perMinute = (burn: Sample[], now: number, minutes = 24): number[] => {
+  const out = Array<number>(minutes).fill(0)
+  for (const s of burn) {
+    const at = minutes - 1 - Math.floor((now - s.at) / 60000)
+    if (at >= 0 && at < minutes) out[at]! += s.v
+  }
+  return out
 }

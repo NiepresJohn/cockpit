@@ -7,6 +7,8 @@ import {
   EMPTY,
   LOG_LEN,
   touch,
+  applyTask,
+  parseTests,
   addAgent,
   agentCounts,
   agentStatusFor,
@@ -35,10 +37,35 @@ import {
 } from './lib'
 import type { Agent, State } from './lib'
 import { mission } from './mission'
+import type { Act } from './mission'
 
 const PANE = 'mission-control'
 // A narrow dock for split terminals; a width the person drags wins. Transparent keeps the terminal's own background.
-const openMission = ($: EngineInterface) => $.ui.open({ id: PANE, title: 'Mission Control', columns: 48, backgroundColor: 'transparent' })
+const openMission = async ($: EngineInterface) => {
+  await safe(() => patch($, s => ({ fx: { kind: 'boot', n: (s.fx?.n ?? 0) + 1 } })))
+  return $.ui.open({ id: PANE, title: 'Mission Control', columns: 48, backgroundColor: 'transparent' })
+}
+
+// The running main turn, for the pane's abort button.
+let turnId = ''
+
+/** The pane's buttons. The `sim-` ones inject made-up data, like `/cockpit demo`. */
+async function act($: EngineInterface, a: Act) {
+  const now = await $.clock.now()
+  if (a === 'abort') {
+    if (turnId) await $.turn.abort({ turnId }).catch(() => $.ui.toast('No running turn to abort'))
+    return
+  }
+  await patch($, s => {
+    const fx = (kind: 'boot' | 'burst') => ({ kind, n: (s.fx?.n ?? 0) + 1 })
+    if (a === 'reset') return { ...EMPTY, model: s.model, where: s.where }
+    if (a === 'sim-agent') return { agents: addAgent(s.agents, { id: `sim${now}`, name: `sim-agent-${s.agents.length + 1}`, tool: 'Spawn', doing: 'initializing context', status: 'running', since: now, endAt: null, steps: 0, ctx: 2400, trail: [400, 1200, 2400] }) }
+    if (a === 'sim-fail') return { tests: { pass: 47, fail: 1, cmd: 'simulated test run' }, log: [{ tag: 'FAIL', who: 'sim', msg: 'assertion timeout' }, ...s.log].slice(0, LOG_LEN) }
+    if (a === 'sim-limit') return { ctxPct: 94, limits: [{ kind: 'five_hour', pct: 81, resetsAt: null }, { kind: 'seven_day', pct: 96, resetsAt: null }] }
+    if (a === 'sim-ask') return { asks: [{ who: 'sim', msg: '$ pnpm exec playwright test --ui' }, ...s.asks].slice(0, 5) }
+    return { tests: { pass: 48, fail: 0, cmd: 'simulated test run' }, fx: fx('burst') }
+  })
+}
 
 const store = atom({ plugin: 'cockpit', key: 'state' } as const, EMPTY)
 
@@ -118,7 +145,8 @@ async function probeOnce($: EngineInterface, at?: string) {
     return r && r.exitCode === 0 ? r.stdout.trim() : ''
   }
   const where = await readWhere(git, cwd)
-  await patch($, s => (JSON.stringify(s.where) === JSON.stringify(where) ? {} : { where }))
+  const graph = (await git('log', '--graph', '--oneline', '--decorate', '-7')).split('\n').filter(Boolean).map(x => clip(x, 80))
+  await patch($, s => (JSON.stringify([s.where, s.graph]) === JSON.stringify([where, graph]) ? {} : { where, graph }))
 }
 
 const sessionCost = async ($: EngineInterface) => (await $.session.usage().catch(() => null))?.cost?.usd ?? null
@@ -135,6 +163,15 @@ const readingToState = (u: Reading): Partial<State> => ({
   cost: u.cost?.usd ?? null,
   limits: u.rateLimits.map(r => ({ kind: r.kind, pct: r.percentUsed, resetsAt: r.resetsAt ?? null })),
 })
+
+/** Record the tokens a model step newly spent (cache reads are not new). */
+async function spend($: EngineInterface, usage: unknown) {
+  const u = (usage ?? {}) as Record<string, number | undefined>
+  const v = (u.input_tokens ?? 0) + (u.output_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0)
+  if (v <= 0) return
+  const at = await $.clock.now()
+  await patch($, s => ({ burn: [...s.burn, { at, v }].slice(-200) }))
+}
 
 // ---------------------------------------------------------------- hooks
 
@@ -204,6 +241,12 @@ export const register: Register = (on, options) => {
           agent('d3', 'tdd-guide', 'done', 'all 14 tests green', 120),
           agent('d4', 'e2e-runner', 'failed', 'timeout waiting for :5000', 90),
         ],
+        tests: { pass: 42, fail: 1, cmd: 'pnpm test --filter web' },
+        tasks: [{ id: '1', title: 'Add debounce to Search', status: 'queued' }, { id: '2', title: 'Review Search.tsx', status: 'running' }, { id: '3', title: 'Update API schema', status: 'done' }],
+        asks: [{ who: 'security-reviewer', msg: '$ grep -rn userId src/' }],
+        burn: [3, 5, 4, 8, 6, 9, 7, 11].map((v, i) => ({ at: now - (8 - i) * 60000, v: v * 400 })),
+        quota: [{ at: now - 1800000, five: 60, week: 88 }, { at: now, five: 72, week: 91 }],
+        graph: ['* a1b2c3d (HEAD -> feat/search) debounce query hook', '| * 9f8e7d6 (agent/security-fix) escape input', '|/', '* 5c4b3a2 add Search.tsx UI', '* 1a2b3c4 (main) base'],
         lastTurn: { ms: 83000, edits: 3 }, hist: [22, 30, 41, 38, 55, 63, 70, 74, 81, 88], tools: 142, turns: 17, startedAt: now - 4320000,
         log: [
           { tag: 'READ', who: 'code-reviewer', msg: 'Read src/components/Search.tsx' },
@@ -230,11 +273,12 @@ export const register: Register = (on, options) => {
   })
 
   on('turn.start', async ($, e, next) => {
+    if (e.agentId === undefined) turnId = e.turnId
     void probeWhere($)
     if (openOnStart && !closedByUser) isShown = true
     await safe(async () => {
       const now = await $.clock.now()
-      await patch($, s => ({ running: true, turnStart: now, edits: 0, activity: '', agents: sweepAgents(s.agents, now) }))
+      await patch($, s => ({ running: true, turnStart: now, edits: 0, activity: '', asks: [], agents: sweepAgents(s.agents, now) }))
     })
     return next(e)
   })
@@ -244,13 +288,16 @@ export const register: Register = (on, options) => {
       const effort = clip(String(e.effort ?? ''), 12)
       const model = clip(String(e.model ?? ''), 64)
       await safe(() => patch($, s => (s.model === model && s.effort === effort ? {} : { model, effort })))
-      return yield* next(e)
+      const main = yield* next(e)
+      await safe(() => spend($, main.usage))
+      return main
     }
     const result = yield* next(e)
+    await safe(() => spend($, result.usage))
     const u = result.usage ?? {}
     const ctx = (u.input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0)
     const id = e.agentId
-    await safe(() => patchAgent($, id, a => ({ steps: a.steps + 1, ctx: ctx > 0 ? ctx : a.ctx })))
+    await safe(() => patchAgent($, id, a => ({ steps: a.steps + 1, ctx: ctx > 0 ? ctx : a.ctx, ...(ctx > 0 ? { trail: [...(a.trail ?? []), ctx].slice(-12) } : {}) })))
     return result
   })
 
@@ -263,7 +310,9 @@ export const register: Register = (on, options) => {
         const reset = countdown(r.resetsAt, now)
         await safe(() => $.ui.toast(`${windowLabel(r.kind)} limit ${Math.round(r.percentUsed)}%${reset ? ` · resets in ${reset}` : ''}`))
       }
-      await patch($, () => readingToState(e))
+      const state = readingToState(e)
+      const pct = (w: 'five' | 'seven') => findWindow(state.limits ?? [], w)?.pct ?? null
+      await patch($, s => ({ ...state, quota: [...s.quota, { at: now, five: pct('five'), week: pct('seven') }].slice(-60) }))
     })
     return next(e)
   })
@@ -278,6 +327,18 @@ export const register: Register = (on, options) => {
       else await patch($, () => ({ activity: line }))
     })
     const ran = await next(e)
+    await safe(() => patch($, s => (s.asks.some(a => a.msg === line) ? { asks: s.asks.filter(a => a.msg !== line) } : {})))
+    await safe(async () => {
+      const done = ran as { text?: unknown; result?: unknown }
+      const raw = e as unknown as { input?: unknown }
+      const input = (raw.input ?? e) as Record<string, unknown>
+      const created = (done.result as { task?: { id?: unknown } } | undefined)?.task?.id
+      if (ran.deny === undefined && ran.isError !== true && /^(TodoWrite|TaskCreate|TaskUpdate)$/.test(tool))
+        await patch($, s => ({ tasks: applyTask(s.tasks, tool, input, created === undefined ? '' : String(created)) }))
+      const tests = tool === 'Bash' && typeof input.command === 'string' ? parseTests(scrub(input.command), typeof done.text === 'string' ? done.text : JSON.stringify(done.result ?? '')) : null
+      if (tests)
+        await patch($, s => ({ tests, ...(tests.fail === 0 && tests.pass > 0 ? { fx: { kind: 'burst' as const, n: (s.fx?.n ?? 0) + 1 } } : {}) }))
+    })
     await safe(async () => {
       const didRun = ran.deny === undefined
       // The folder only moves for a call that actually ran.
@@ -298,6 +359,14 @@ export const register: Register = (on, options) => {
       if (moved || isEdit || tool === 'Bash') void probeWhere($)
     })
     return ran
+  })
+
+  // Shown only: the permission dialog stays the one place to answer.
+  on('classic.PermissionRequest', async ($, e, next) => {
+    const msg = clip(doing(String(e.tool_name), { input: e.tool_input }), 56)
+    const who = e.agent_id ? 'agent' : 'main'
+    await safe(() => patch($, s => ({ asks: [{ who, msg }, ...s.asks].slice(0, 5) })))
+    return next(e)
   })
 
   on('agent.spawn', async ($, e, next) => {
@@ -347,7 +416,7 @@ export const register: Register = (on, options) => {
     const els = $.ui.resolve(e)
     // Times move when a tool call writes state; the pane has no clock of its own.
     const [s, now] = await Promise.all([load($), $.clock.now()])
-    return mission(els, s, now, e.props.bodyColumns, ascii)
+    return mission(els, s, now, e.props.bodyColumns, ascii, a => act($, a))
   })
 
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {

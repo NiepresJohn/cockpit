@@ -1,12 +1,20 @@
 // The Mission Control pane: the session's telemetry as titled panels. Drawn from state alone.
-import { COLORS as C, clip, clock, turnsToFull } from './lib'
+import { COLORS as C, clip, clock, compact, perMinute, runout, turnsToFull } from './lib'
 import type { State } from './lib'
 
 const WIDE = 100
 const TAGS: Record<string, string> = { READ: C.cyan, BASH: C.purple, EDIT: C.amber, FAIL: C.red, DENY: C.red }
 
-export const mission = (els: any, s: State, now: number, width: number, ascii: boolean) => {
-  const { Box, Text } = els
+export type Act = 'abort' | 'reset' | 'sim-agent' | 'sim-fail' | 'sim-limit' | 'sim-ask' | 'sim-pass'
+
+const SPARK = '▁▂▃▄▅▆▇█'
+
+export const mission = (els: any, s: State, now: number, width: number, ascii: boolean, act: (a: Act) => unknown) => {
+  const { Box, Text, Button, Client } = els
+  const spark = (v: number[]) => {
+    const max = Math.max(1, ...v)
+    return v.map(n => (ascii ? '_.-:=+*#' : SPARK)[Math.round((n / max) * 7)]).join('')
+  }
   const two = width >= WIDE
   const W = Math.max(20, two ? Math.floor((width - 1) / 2) : width)
   const inner = W - 4
@@ -32,19 +40,34 @@ export const mission = (els: any, s: State, now: number, width: number, ascii: b
   const full = turnsToFull(s.hist)
   const mins = s.startedAt > 0 ? (now - s.startedAt) / 60000 : 0
   const rate = s.cost !== null && mins >= 1 ? `$${(s.cost / mins).toFixed(2)}/min` : '—'
-  const burn = panel('04 // forecast', [
+  const tok = perMinute(s.burn, now, Math.min(36, inner - 14))
+  const eta = (m: number | null) => (m === null ? '—' : `~${m >= 1440 ? `${Math.floor(m / 1440)}d${Math.floor((m % 1440) / 60)}h` : m >= 60 ? `${Math.floor(m / 60)}h${m % 60}m` : `${m}m`}`)
+  const burn = panel('06 // burn rate & forecast', [
+    line(dim('tok/min    '), <Text color={C.cyan}>{spark(tok)}</Text>),
+    line(dim('last min   '), <Text color={C.text}>{compact(tok[tok.length - 1] ?? 0)}</Text>, dim(`   ${rate}`)),
+    line(dim('5h runout  '), <Text color={C.amber}>{eta(runout(s.quota, 'five'))}</Text>),
+    line(dim('7d runout  '), <Text color={C.red}>{eta(runout(s.quota, 'week'))}</Text>),
     line(dim('ctx full   '), <Text color={C.purple}>{full === null ? '—' : `~${full} turn${full === 1 ? '' : 's'}`}</Text>),
-    line(dim('burn rate  '), <Text color={C.text}>{rate}</Text>),
   ])
 
   const shown = [...s.agents].reverse().slice(0, 6)
   const mark = { running: C.cyan, done: C.green, failed: C.red, stopped: C.amber } as const
 
+  const running = s.agents.filter(a => a.status === 'running').length
+  const glyph = { running: ascii ? '*' : '●', done: ascii ? '+' : '✓', failed: ascii ? 'x' : '✕', stopped: ascii ? '#' : '■' } as const
+  // Names and clocks are on the card; here: how the agents hang off the main loop, and what each one costs.
+  const swarm = panel(`01 // agent swarm  ${running} running`, [
+    line(<Text color={C.cyan} bold>{`${ascii ? '@' : '◉'} main`}</Text>),
+    ...shown.map((a, i) =>
+      line(<Text color={a.status === 'running' ? mark[a.status] : C.faint}>{i === shown.length - 1 ? (ascii ? '`-' : '└─') : ascii ? '|-' : '├─'}</Text>, <Text color={mark[a.status]}>{`${glyph[a.status]} `}</Text>, <Text color={C.text}>{clip(a.name, Math.max(8, inner - 34)).padEnd(Math.max(8, inner - 34))}</Text>, dim(` ${clip(a.tool || '—', 6).padEnd(6)} ${String(a.steps).padStart(3)}st ${compact(a.ctx).padStart(5)} `), <Text color={mark[a.status]}>{spark((a.trail ?? []).slice(-8))}</Text>),
+    ),
+  ])
+
   const from = Math.min(now - 60000, ...shown.map(a => a.since))
   const nameW = Math.min(18, Math.floor(inner / 3))
   const track = Math.max(8, inner - nameW - 8)
   const gantt = panel(
-    '01 // activity timeline',
+    '02 // activity timeline',
     shown.length === 0
       ? [dim('no agents yet')]
       : shown.map(a => {
@@ -55,21 +78,21 @@ export const mission = (els: any, s: State, now: number, width: number, ascii: b
   )
 
   const stream = panel(
-    '02 // live tool stream',
+    '03 // live tool stream',
     s.log.length === 0
       ? [dim('no tool calls yet')]
       : s.log.slice(0, 10).map(l => line(<Text color={TAGS[l.tag] ?? C.green} bold>{l.tag.padEnd(6)}</Text>, dim(clip(l.who, inner < 60 ? 10 : 14).padEnd(inner < 60 ? 11 : 15)), <Text color={C.text}>{l.msg}</Text>)),
   )
 
   const w = s.where
-  const git = panel('03 // git diff heat', [
+  const diffRows = [
     ...(w.files.length === 0 ? [dim('no uncommitted changes')] : []),
     ...w.files.map(f => {
       const adds = Math.round((f.add / (f.add + f.del || 1)) * 6)
       const pathW = Math.max(10, inner - 20)
       return line(dim(clip(f.path, pathW).padEnd(pathW + 1)), <Text color={C.green}>{`+${f.add} `}</Text>, <Text color={C.red}>{`-${f.del} `}</Text>, <Text color={C.green}>{on.repeat(adds)}</Text>, <Text color={C.red}>{on.repeat(f.add + f.del > 0 ? 6 - adds : 0)}</Text>)
     }),
-  ])
+  ]
 
   const top = s.touches.slice(0, 5)
   const heat = panel(
@@ -83,16 +106,77 @@ export const mission = (els: any, s: State, now: number, width: number, ascii: b
         }),
   )
 
+  const t = s.tests
+  const total = t ? t.pass + t.fail : 0
+  // Up to 96 cells; a bigger run is scaled, keeping at least one red cell for any failure.
+  const cells = Math.min(96, total)
+  const red = t && t.fail > 0 ? Math.max(1, Math.round((t.fail / total) * cells)) : 0
+  const per = Math.max(1, Math.floor(inner / 2))
+  const sq = ascii ? '#' : '■'
+  const tests = panel(
+    t ? `07 // tests  ${t.pass}/${total} pass${t.fail ? ` ${t.fail} fail` : ''}` : '07 // test matrix',
+    !t
+      ? [dim('no test run seen yet')]
+      : [
+          dim(clip(t.cmd, inner)),
+          ...Array.from({ length: Math.ceil(cells / per) }, (_, r) => {
+            const n = Math.min(per, cells - r * per)
+            const reds = Math.max(0, Math.min(n, r * per + n - (cells - red)))
+            return line(<Text color={C.green}>{`${sq} `.repeat(n - reds)}</Text>, <Text color={C.red}>{`${sq} `.repeat(reds)}</Text>)
+          }),
+        ],
+  )
+
+  const board = panel(
+    '08 // task board',
+    s.tasks.length === 0
+      ? [dim('no tasks yet')]
+      : ([['queued', C.dim], ['running', C.cyan], ['done', C.green]] as const).flatMap(([status, color]) => {
+          const mine = s.tasks.filter(x => x.status === status)
+          return [line(<Text color={color} bold>{`${status.toUpperCase()} ${mine.length}`}</Text>), ...mine.slice(-4).map(x => line(<Text color={C.text}>{`  ${x.title}`}</Text>))]
+        }),
+  )
+
+  const approvals = panel(
+    `09 // approval queue  ${s.asks.length} pending`,
+    s.asks.length === 0
+      ? [<Text color={C.green}>no pending permission requests</Text>]
+      : [...s.asks.map(a => line(<Text color={C.amber} bold>{`? ${clip(a.who, 12)} `}</Text>, <Text color={C.text}>{a.msg}</Text>)), dim('answer in the permission dialog')],
+  )
+
+  const graph = s.graph.map(g => line(<Text color={g.includes('HEAD') ? C.green : C.dim}>{g}</Text>))
+  const gitAll = panel('04 // git graph & diff heat', [...graph, ...diffRows])
+
+  const button = (key: Act, label: string, hotkey: string) => <Button key={key} label={label} hotkey={hotkey} onPress={() => act(key)} />
+  const controls = (
+    <Box flexDirection="column">
+      <Box gap={1} flexWrap="wrap">
+        {button('abort', 'abort turn', 'x')}
+        {button('reset', 'reset', 'r')}
+      </Box>
+      <Box gap={1} flexWrap="wrap">
+        {dim('simulate')}
+        {button('sim-agent', '+agent', 'a')}
+        {button('sim-fail', 'test fail', 'f')}
+        {button('sim-limit', 'limit 96', 'l')}
+        {button('sim-ask', 'permission', 'p')}
+        {button('sim-pass', 'all pass', 'g')}
+      </Box>
+    </Box>
+  )
+
   return (
     <Box flexDirection="column" overflowY="scroll">
       <Text color={C.cyan} bold wrap="truncate">{`${ascii ? '*' : '◈'} mission control`}</Text>
+      {s.fx && Client ? <Client key={`fx-${s.fx.n}`} module="./fx.tsx" width={width} height={1} props={{ kind: s.fx.kind, width, ascii }} /> : null}
+      {controls}
       {two ? (
         <Box gap={1}>
-          <Box flexDirection="column">{[gantt, stream]}</Box>
-          <Box flexDirection="column">{[git, burn, heat]}</Box>
+          <Box flexDirection="column">{[swarm, gantt, stream, heat]}</Box>
+          <Box flexDirection="column">{[gitAll, burn, tests, board, approvals]}</Box>
         </Box>
       ) : (
-        <Box flexDirection="column">{[gantt, stream, git, burn, heat]}</Box>
+        <Box flexDirection="column">{[swarm, gantt, stream, gitAll, heat, burn, tests, board, approvals]}</Box>
       )}
     </Box>
   )
