@@ -88,18 +88,26 @@ const ELL = { v: '…' }
 const cut = (s: string, n: number) => (n <= 0 ? '' : s.length > n ? `${s.slice(0, Math.max(0, n - 1))}${ELL.v}` : s)
 
 // Colour maths for the animated frame. Non-hex theme colours can't be blended: they snap to the nearer end.
+// The frame is redrawn four times a second and a render has one second in all: parse each colour once.
+const PARSED = new Map<string, [number, number, number] | null>()
 const rgb = (c: string): [number, number, number] | null => {
+  const hit = PARSED.get(c)
+  if (hit !== undefined) return hit
   const m = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(c)
-  if (!m) return null
-  const h = m[1].length === 3 ? m[1].replace(/./g, x => x + x) : m[1]
-  return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4), 16)]
+  const h = m ? (m[1].length === 3 ? m[1].replace(/./g, x => x + x) : m[1]) : ''
+  const out: [number, number, number] | null = m ? [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4), 16)] : null
+  if (PARSED.size >= 4096) PARSED.clear() // blends snap to 16 levels a channel, so this is never reached in practice
+  PARSED.set(c, out)
+  return out
 }
+// Blends snap to 16 levels per channel: neighbouring border cells then share a colour and draw as one run.
+const HEX = Array.from({ length: 256 }, (_, v) => (v & 0xf0).toString(16).padStart(2, '0'))
 const lerp = (a: string, b: string, t: number) => {
   t = Math.max(0, Math.min(1, t))
   const x = rgb(a)
   const y = rgb(b)
   if (!x || !y) return t < 0.5 ? a : b
-  return '#' + x.map((v, i) => Math.round(v + (y[i] - v) * t).toString(16).padStart(2, '0')).join('')
+  return '#' + HEX[Math.round(x[0] + (y[0] - x[0]) * t)] + HEX[Math.round(x[1] + (y[1] - x[1]) * t)] + HEX[Math.round(x[2] + (y[2] - x[2]) * t)]
 }
 // A looping gradient: u in [0,1) walks through the stops and back to the first.
 const gradient = (stops: string[], u: number) => {
@@ -135,7 +143,8 @@ const Card: ClientModule<Props, State> = (raw, surface) => {
 
   const C = p.colors
   ELL.v = p.ascii ? '~' : '…'
-  const FW = Math.max(16, surface.columns || p.width)
+  // The host sets the region's width: a wider layout reading is wrong, and every loop below grows with it.
+  const FW = Math.max(16, Math.min(surface.columns || p.width, p.width))
   // Wide cards sit inside a 2-column frame; the narrow one-liner stays borderless.
   const W = FW < NARROW ? FW : FW - 2
   const A = p.ascii
@@ -335,10 +344,10 @@ const Card: ClientModule<Props, State> = (raw, surface) => {
   const breathe = 0.55 + 0.45 * Math.sin(t * 0.18)
   const head = (t * 1.5) % P
   // Colour of perimeter cell idx (clockwise from the top-left corner).
+  const stops = warnColor ? [warnColor, lerp(warnColor, C.text, 0.4), warnColor] : [C.accent, C.purple, C.cyan]
   const cellColor = (idx: number) => {
     let c = base
     if (p.running) {
-      const stops = warnColor ? [warnColor, lerp(warnColor, C.text, 0.4), warnColor] : [C.accent, C.purple, C.cyan]
       const wave = gradient(stops, idx / P - t * 0.015)
       c = lerp(base, wave, breathe)
       const d = (((head - idx) % P) + P) % P
@@ -348,14 +357,26 @@ const Card: ClientModule<Props, State> = (raw, surface) => {
   }
   const chars = A ? { tl: '+', tr: '+', bl: '+', br: '+', h: '-', v: '|', dot: '*' } : { tl: '╭', tr: '╮', bl: '╰', br: '╯', h: '─', v: '│', dot: '●' }
   const edge = (len: number, idxOf: (c: number) => number, left: string, right: string, label: string, dots: number[]) => {
+    // Neighbouring cells of one colour are drawn as one run: an idle edge is three elements, not one per column.
     const cells = []
+    let run = ''
+    let runColor = ''
+    let runBold = false
     for (let c = 0; c < len; c++) {
       const isLabel = c >= 3 && c < 3 + label.length
       const isDot = dots.includes(c)
       const ch = c === 0 ? left : c === len - 1 ? right : isDot ? chars.dot : isLabel ? label[c - 3] : chars.h
       const color = isDot ? C.cyan : isLabel ? (p.running ? C.text : C.dim) : cellColor(idxOf(c))
-      cells.push(<Text key={c} color={color} bold={isLabel || isDot}>{ch}</Text>)
+      const bold = isLabel || isDot
+      if (run && (color !== runColor || bold !== runBold)) {
+        cells.push(<Text key={c} color={runColor} bold={runBold}>{run}</Text>)
+        run = ''
+      }
+      run += ch
+      runColor = color
+      runBold = bold
     }
+    if (run) cells.push(<Text key={len} color={runColor} bold={runBold}>{run}</Text>)
     return <Text wrap="truncate">{cells}</Text>
   }
   const topLabel = ' cockpit '

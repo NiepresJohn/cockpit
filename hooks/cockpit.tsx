@@ -62,6 +62,11 @@ let isShown = false
 // Set by `/cockpit close`: automatic showing (session and turn start) must respect it.
 let closedByUser = false
 
+// The engine unmounts a card that fails once (a stall can overrun its one-second budget) and never retries that
+// key: a new key brings it back. After MAX_FAULTS the static line stays until a reload.
+const MAX_FAULTS = 3
+let faults = 0
+
 const show = () => {
   isShown = true
   closedByUser = false
@@ -302,6 +307,12 @@ export const register: Register = (on, options) => {
 
   // ---------------------------------------------------------------- drawing
 
+  // The engine redraws the band by itself once this returns.
+  on('ui.fault', ($, e, next) => {
+    if (e.element === `card-${faults}`) faults += 1
+    return next(e)
+  })
+
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     if (!isShown || e.props.hasSurvey) return next(e)
     const els = $.ui.resolve(e)
@@ -313,8 +324,8 @@ export const register: Register = (on, options) => {
     const five = findWindow(s.limits, 'five')
     const week = findWindow(s.limits, 'seven')
 
-    // Hosts without client modules (no animation clock) get a static one-liner.
-    if (!('Client' in els)) {
+    // Hosts without client modules (no animation clock) get a static one-liner, as does a card that keeps failing.
+    if (!('Client' in els) || faults >= MAX_FAULTS) {
       const pct = (p?: number | null) => (p == null ? '—' : `${Math.round(p)}%`)
       return (
         <Box width={W}>
@@ -330,7 +341,7 @@ export const register: Register = (on, options) => {
     const last = s.lastTurn && !s.running ? `✓ ${clock(s.lastTurn.ms)} · ${s.lastTurn.edits} edit${s.lastTurn.edits === 1 ? '' : 's'}` : ''
     return (
       <els.Client
-        key="card"
+        key={`card-${faults}`}
         module="./card.tsx"
         width={W}
         height={cardRows(W, s.agents)}
