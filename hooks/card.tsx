@@ -303,7 +303,7 @@ const Card: ClientModule<Props, State> = (raw, surface) => {
   const border = ref.ticks - ref.flashFrom < FLASH_TICKS ? C.green : alert ? C.red : C.faint
   const rows = 6 + (running > 0 ? 1 + Math.min(6, p.agents.length) : 0)
   const chars = A ? { tl: '+', tr: '+', bl: '+', br: '+', h: '-', v: '|' } : { tl: '┌', tr: '┐', bl: '└', br: '┘', h: '─', v: '│' }
-  const top = cut(A ? ' * cockpit // claude code bridge ' : ' ◈ cockpit // claude code bridge ', FW - 4)
+  const top = cut(A ? ' * cockpit ' : ' ◈ cockpit ', FW - 4)
   const bottom = cut(running > 0 ? ` ${running} agent${running === 1 ? '' : 's'} ` : p.running ? ' working ' : ' idle ', FW - 4)
   const side = (
     <Box flexDirection="column" width={1} flexShrink={0}>

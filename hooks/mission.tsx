@@ -167,7 +167,7 @@ export const mission = (els: any, s: State, now: number, width: number, ascii: b
 
   return (
     <Box flexDirection="column" overflowY="scroll">
-      <Text color={C.cyan} bold wrap="truncate">{`${ascii ? '*' : '◈'} mission control`}</Text>
+      <Text color={C.cyan} bold wrap="truncate">{`${ascii ? '*' : '◈'} cockpit // mission control`}</Text>
       {s.fx && Client ? <Client key={`fx-${s.fx.n}`} module="./fx.tsx" width={width} height={1} props={{ kind: s.fx.kind, width, ascii }} /> : null}
       {controls}
       {two ? (

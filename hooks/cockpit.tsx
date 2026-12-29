@@ -43,7 +43,7 @@ const PANE = 'mission-control'
 // A narrow dock for split terminals; a width the person drags wins. Transparent keeps the terminal's own background.
 const openMission = async ($: EngineInterface) => {
   await safe(() => patch($, s => ({ fx: { kind: 'boot', n: (s.fx?.n ?? 0) + 1 } })))
-  return $.ui.open({ id: PANE, title: 'Mission Control', columns: 48, backgroundColor: 'transparent' })
+  return $.ui.open({ id: PANE, title: 'Cockpit', columns: 48, backgroundColor: 'transparent' })
 }
 
 // The running main turn, for the pane's abort button.
@@ -219,7 +219,7 @@ export const register: Register = (on, options) => {
     }
     if (verb === 'mission') {
       await openMission($)
-      return { text: 'Mission Control opened.' }
+      return { text: 'Cockpit mission control opened.' }
     }
     if (verb === 'demo') {
       const now = await $.clock.now()

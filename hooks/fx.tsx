@@ -18,7 +18,7 @@ const Fx: ClientModule<Props, State> = (p, surface) => {
   const t = surface.state?.t ?? 0
   const W = Math.max(16, Math.min(60, p.width))
   if (p.kind === 'boot') {
-    if (t >= STEPS) return <Text color="#9ece6a" wrap="truncate">{'>>> MISSION CONTROL ONLINE'}</Text>
+    if (t >= STEPS) return <Text color="#9ece6a" wrap="truncate">{'>>> COCKPIT ONLINE'}</Text>
     const n = Math.round((t / STEPS) * (W - 10))
     return (
       <Text wrap="truncate">
