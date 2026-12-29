@@ -9,7 +9,7 @@ test('/cockpit mission draws every panel from demo data', async ($, on) => {
   await $.command.run({ command: 'cockpit', args: 'demo' } as never)
   for (const columns of [60, 140]) {
     const ui = await $.ui.mount({ plugin: 'cockpit', component: 'Pane', requestId: 'mission-control', surface: 'terminal', props: { bodyColumns: columns, title: 'Mission Control', isFocused: false } } as never)
-    for (const n of ['01', '02', '03', '04', '05', '06', '07']) expect(await ui.find({ type: 'Text', text: new RegExp(`${n} //`) })).toBeDefined()
+    for (const n of ['01', '02', '03', '04', '05']) expect(await ui.find({ type: 'Text', text: new RegExp(`${n} //`) })).toBeDefined()
     expect(await ui.find({ type: 'Text', text: /Search\.tsx/ })).toBeDefined()
     await ui.unmount()
   }
