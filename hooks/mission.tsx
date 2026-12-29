@@ -88,7 +88,7 @@ export const mission = (els: any, s: State, now: number, width: number, ascii: b
     '05 // live tool stream',
     s.log.length === 0
       ? [dim('no tool calls yet')]
-      : s.log.slice(0, 10).map(l => line(<Text color={TAGS[l.tag] ?? C.green} bold>{l.tag.padEnd(6)}</Text>, dim(`${clip(l.who, 14).padEnd(15)}`), <Text color={C.text}>{l.msg}</Text>)),
+      : s.log.slice(0, 10).map(l => line(<Text color={TAGS[l.tag] ?? C.green} bold>{l.tag.padEnd(6)}</Text>, dim(clip(l.who, inner < 60 ? 10 : 14).padEnd(inner < 60 ? 11 : 15)), <Text color={C.text}>{l.msg}</Text>)),
   )
 
   const w = s.where
@@ -118,11 +118,11 @@ export const mission = (els: any, s: State, now: number, width: number, ascii: b
   return (
     <Box flexDirection="column" overflowY="scroll">
       <Text wrap="truncate">
-        <Text color={C.cyan} bold>{`${ascii ? '*' : '◈'} cockpit // mission control  `}</Text>
+        <Text color={C.cyan} bold>{`${ascii ? '*' : '◈'} mission control  `}</Text>
         <Text color={C.text} bold>{modelName(s.model)}</Text>
         <Text color={C.purple}>{s.effort ? `  ${s.effort}` : ''}</Text>
-        <Text color={C.dim}>{`  tools ${s.tools}  turns ${s.turns}  edits ${s.edits}${mins >= 1 ? `  up ${clock(mins * 60000)}` : ''}`}</Text>
       </Text>
+      <Text color={C.dim} wrap="truncate">{`tools ${s.tools}  turns ${s.turns}  edits ${s.edits}${mins >= 1 ? `  up ${clock(mins * 60000)}` : ''}`}</Text>
       {two ? (
         <Box gap={1}>
           <Box flexDirection="column">{left}</Box>

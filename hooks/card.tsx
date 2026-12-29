@@ -279,7 +279,7 @@ const Card: ClientModule<Props, State> = (raw, surface) => {
           <Text wrap="truncate">
             <Text color={C.faint}>{`${G.rule.repeat(3)} `}</Text>
             <Text color={C.cyan} bold>{`AGENTS ${running} running`}</Text>
-            <Text color={C.faint}>{`${p.agentsTotal > running ? ` ${G.dot} ${p.agentsTotal - running} finished` : ''} ${G.rule.repeat(Math.max(0, inner - 24))}`}</Text>
+            <Text color={C.faint}>{`${p.agentsTotal > running ? ` ${G.dot} ${p.agentsTotal - running} finished` : ''} ${G.rule.repeat(Math.max(0, inner - 5 - `AGENTS ${running} running`.length - (p.agentsTotal > running ? ` ${G.dot} ${p.agentsTotal - running} finished`.length : 0)))}`}</Text>
           </Text>
           {p.agents.slice(0, 6).map((a, i) => {
             const live = a.status === 'running'
@@ -325,7 +325,7 @@ const Card: ClientModule<Props, State> = (raw, surface) => {
       <Text wrap="truncate">
         <Text color={border}>{chars.bl + chars.h}</Text>
         <Text color={C.dim}>{bottom}</Text>
-        <Text color={border}>{chars.h.repeat(Math.max(0, FW - 5 - bottom.length))}</Text>
+        <Text color={border}>{chars.h.repeat(Math.max(0, FW - 4 - bottom.length))}</Text>
         <Text color={C.cyan} bold>{chars.h + chars.br}</Text>
       </Text>
     </Box>

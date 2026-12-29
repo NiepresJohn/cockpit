@@ -37,6 +37,8 @@ import type { Agent, State } from './lib'
 import { mission } from './mission'
 
 const PANE = 'mission-control'
+// A narrow dock for split terminals; a width the person drags wins. Transparent keeps the terminal's own background.
+const openMission = ($: EngineInterface) => $.ui.open({ id: PANE, title: 'Mission Control', columns: 48, backgroundColor: 'transparent' })
 
 const store = atom({ plugin: 'cockpit', key: 'state' } as const, EMPTY)
 
@@ -156,7 +158,11 @@ export const register: Register = (on, options) => {
       await patch($, s => ({ running: false, activity: '', ...(s.startedAt > 0 ? {} : { startedAt: started }) }))
     })
     void probeWhere($)
-    if (openOnStart) show()
+    if (openOnStart) {
+      show()
+      // Opened unasked it waits below 110 columns (144 before the first /cockpit mission).
+      void safe(() => openMission($))
+    }
     return next(e)
   })
 
@@ -175,7 +181,7 @@ export const register: Register = (on, options) => {
       return { text: 'Cockpit closed.' }
     }
     if (verb === 'mission') {
-      await $.ui.open({ id: PANE, title: 'Mission Control' })
+      await openMission($)
       return { text: 'Mission Control opened.' }
     }
     if (verb === 'demo') {
