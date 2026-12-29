@@ -36,7 +36,6 @@ export type CockpitState = {
   touches: { path: string; hits: number }[]
   tests: { pass: number; fail: number; cmd: string } | null
   tasks: { id: string; title: string; status: 'queued' | 'running' | 'done' }[]
-  asks: { who: string; msg: string }[]
   burn: { at: number; v: number }[]
   quota: { at: number; five: number | null; week: number | null }[]
   graph: string[]

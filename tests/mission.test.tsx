@@ -12,11 +12,11 @@ test('/cockpit mission draws every panel from demo data', async ($, on) => {
   await $.command.run({ command: 'cockpit', args: 'demo' } as never)
   for (const columns of [60, 140]) {
     const ui = await $.ui.mount({ plugin: 'cockpit', component: 'Pane', requestId: 'mission-control', surface: 'terminal', props: { bodyColumns: columns, title: 'Mission Control', isFocused: false } } as never)
-    for (const n of ['01', '02', '03', '04', '05', '06', '07', '08', '09']) expect(await ui.find({ type: 'Text', text: new RegExp(`${n} //`) })).toBeDefined()
+    for (const n of ['01', '02', '03', '04', '05', '06', '07', '08']) expect(await ui.find({ type: 'Text', text: new RegExp(`${n} //`) })).toBeDefined()
     expect(await ui.find({ type: 'Text', text: /Search\.tsx/ })).toBeDefined()
     expect(await ui.find({ type: 'Text', text: /42\/43 pass/ })).toBeDefined()
-    await ui.press({ key: 'sim-pass' })
-    expect(await ui.find({ type: 'Text', text: /48\/48 pass/ })).toBeDefined()
+    await ui.press({ key: 'reset' })
+    expect(await ui.find({ type: 'Text', text: /no test run/ })).toBeDefined()
     await $.command.run({ command: 'cockpit', args: 'demo' } as never)
     await ui.unmount()
   }
@@ -58,7 +58,7 @@ test('no panel line is wider than its panel, from a tiny pane to a huge one', as
       for (const k of kids.slice(1)) {
         const line = text(k)
         if (line) checked += 1
-        if (line.length > n.props.width - 4 && !/^READ|pending|no |answer/.test(line)) over.push(`${n.props.width}: ${line}`)
+        if (line.length > n.props.width - 4 && !/^READ|no |answer/.test(line)) over.push(`${n.props.width}: ${line}`)
       }
     }
     kids.forEach(walk)

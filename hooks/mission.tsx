@@ -5,7 +5,7 @@ import type { State } from './lib'
 const WIDE = 100
 const TAGS: Record<string, string> = { READ: C.cyan, BASH: C.purple, EDIT: C.amber, FAIL: C.red, DENY: C.red }
 
-export type Act = 'abort' | 'reset' | 'sim-agent' | 'sim-fail' | 'sim-limit' | 'sim-ask' | 'sim-pass'
+export type Act = 'abort' | 'reset'
 
 const SPARK = '▁▂▃▄▅▆▇█'
 
@@ -143,13 +143,6 @@ export const mission = (els: any, s: State, now: number, width: number, ascii: b
         }),
   )
 
-  const approvals = panel(
-    `09 // approval queue  ${s.asks.length} pending`,
-    s.asks.length === 0
-      ? [<Text color={C.green}>no pending permission requests</Text>]
-      : [...s.asks.map(a => line(<Text color={C.amber} bold>{`? ${clip(a.who, 12)} `}</Text>, <Text color={C.text}>{a.msg}</Text>)), dim('answer in the permission dialog')],
-  )
-
   const graph = s.graph.map(g => line(<Text color={g.includes('HEAD') ? C.green : C.dim}>{g}</Text>))
   const gitAll = panel('04 // git graph & diff heat', [...graph, ...diffRows])
 
@@ -159,14 +152,6 @@ export const mission = (els: any, s: State, now: number, width: number, ascii: b
       <Box gap={1} flexWrap="wrap">
         {button('abort', 'abort turn', 'x')}
         {button('reset', 'reset', 'r')}
-      </Box>
-      <Box gap={1} flexWrap="wrap">
-        {dim('simulate')}
-        {button('sim-agent', '+agent', 'a')}
-        {button('sim-fail', 'test fail', 'f')}
-        {button('sim-limit', 'limit 96', 'l')}
-        {button('sim-ask', 'permission', 'p')}
-        {button('sim-pass', 'all pass', 'g')}
       </Box>
     </Box>
   )
@@ -179,10 +164,10 @@ export const mission = (els: any, s: State, now: number, width: number, ascii: b
       {two ? (
         <Box gap={1}>
           <Box flexDirection="column">{[swarm, gantt, stream, heat]}</Box>
-          <Box flexDirection="column">{[gitAll, burn, tests, board, approvals]}</Box>
+          <Box flexDirection="column">{[gitAll, burn, tests, board]}</Box>
         </Box>
       ) : (
-        <Box flexDirection="column">{[swarm, gantt, stream, gitAll, heat, burn, tests, board, approvals]}</Box>
+        <Box flexDirection="column">{[swarm, gantt, stream, gitAll, heat, burn, tests, board]}</Box>
       )}
     </Box>
   )

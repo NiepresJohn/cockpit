@@ -49,22 +49,13 @@ const openMission = async ($: EngineInterface) => {
 // The running main turn, for the pane's abort button.
 let turnId = ''
 
-/** The pane's buttons. The `sim-` ones inject made-up data, like `/cockpit demo`. */
+/** The pane's buttons. */
 async function act($: EngineInterface, a: Act) {
-  const now = await $.clock.now()
   if (a === 'abort') {
     if (turnId) await $.turn.abort({ turnId }).catch(() => $.ui.toast('No running turn to abort'))
     return
   }
-  await patch($, s => {
-    const fx = (kind: 'boot' | 'burst') => ({ kind, n: (s.fx?.n ?? 0) + 1 })
-    if (a === 'reset') return { ...EMPTY, model: s.model, where: s.where }
-    if (a === 'sim-agent') return { agents: addAgent(s.agents, { id: `sim${now}`, name: `sim-agent-${s.agents.length + 1}`, tool: 'Spawn', doing: 'initializing context', status: 'running', since: now, endAt: null, steps: 0, ctx: 2400, trail: [400, 1200, 2400] }) }
-    if (a === 'sim-fail') return { tests: { pass: 47, fail: 1, cmd: 'simulated test run' }, log: [{ tag: 'FAIL', who: 'sim', msg: 'assertion timeout' }, ...s.log].slice(0, LOG_LEN) }
-    if (a === 'sim-limit') return { ctxPct: 94, limits: [{ kind: 'five_hour', pct: 81, resetsAt: null }, { kind: 'seven_day', pct: 96, resetsAt: null }] }
-    if (a === 'sim-ask') return { asks: [{ who: 'sim', msg: '$ pnpm exec playwright test --ui' }, ...s.asks].slice(0, 5) }
-    return { tests: { pass: 48, fail: 0, cmd: 'simulated test run' }, fx: fx('burst') }
-  })
+  await patch($, s => ({ ...EMPTY, model: s.model, where: s.where }))
 }
 
 const store = atom({ plugin: 'cockpit', key: 'state' } as const, EMPTY)
@@ -243,7 +234,6 @@ export const register: Register = (on, options) => {
         ],
         tests: { pass: 42, fail: 1, cmd: 'pnpm test --filter web' },
         tasks: [{ id: '1', title: 'Add debounce to Search', status: 'queued' }, { id: '2', title: 'Review Search.tsx', status: 'running' }, { id: '3', title: 'Update API schema', status: 'done' }],
-        asks: [{ who: 'security-reviewer', msg: '$ grep -rn userId src/' }],
         burn: [3, 5, 4, 8, 6, 9, 7, 11].map((v, i) => ({ at: now - (8 - i) * 60000, v: v * 400 })),
         quota: [{ at: now - 1800000, five: 60, week: 88 }, { at: now, five: 72, week: 91 }],
         graph: ['* a1b2c3d (HEAD -> feat/search) debounce query hook', '| * 9f8e7d6 (agent/security-fix) escape input', '|/', '* 5c4b3a2 add Search.tsx UI', '* 1a2b3c4 (main) base'],
@@ -278,7 +268,7 @@ export const register: Register = (on, options) => {
     if (openOnStart && !closedByUser) isShown = true
     await safe(async () => {
       const now = await $.clock.now()
-      await patch($, s => ({ running: true, turnStart: now, edits: 0, activity: '', asks: [], agents: sweepAgents(s.agents, now) }))
+      await patch($, s => ({ running: true, turnStart: now, edits: 0, activity: '', agents: sweepAgents(s.agents, now) }))
     })
     return next(e)
   })
@@ -327,7 +317,6 @@ export const register: Register = (on, options) => {
       else await patch($, () => ({ activity: line }))
     })
     const ran = await next(e)
-    await safe(() => patch($, s => (s.asks.some(a => a.msg === line) ? { asks: s.asks.filter(a => a.msg !== line) } : {})))
     await safe(async () => {
       const done = ran as { text?: unknown; result?: unknown }
       const raw = e as unknown as { input?: unknown }
@@ -359,14 +348,6 @@ export const register: Register = (on, options) => {
       if (moved || isEdit || tool === 'Bash') void probeWhere($)
     })
     return ran
-  })
-
-  // Shown only: the permission dialog stays the one place to answer.
-  on('classic.PermissionRequest', async ($, e, next) => {
-    const msg = clip(doing(String(e.tool_name), { input: e.tool_input }), 56)
-    const who = e.agent_id ? 'agent' : 'main'
-    await safe(() => patch($, s => ({ asks: [{ who, msg }, ...s.asks].slice(0, 5) })))
-    return next(e)
   })
 
   on('agent.spawn', async ($, e, next) => {

@@ -17,7 +17,6 @@ export type Agent = {
 }
 export type Tests = { pass: number; fail: number; cmd: string }
 export type Task = { id: string; title: string; status: 'queued' | 'running' | 'done' }
-export type Ask = { who: string; msg: string }
 export type Sample = { at: number; v: number }
 export type Quota = { at: number; five: number | null; week: number | null }
 export type Fx = { kind: 'boot' | 'burst'; n: number }
@@ -51,7 +50,6 @@ export type State = {
   touches: Touch[]
   tests: Tests | null
   tasks: Task[]
-  asks: Ask[]
   /** New tokens per model step. */
   burn: Sample[]
   quota: Quota[]
@@ -87,7 +85,6 @@ export const EMPTY: State = {
   touches: [],
   tests: null,
   tasks: [],
-  asks: [],
   burn: [],
   quota: [],
   graph: [],
@@ -176,7 +173,6 @@ export const restore = (stored: unknown): State => {
     touches: (Array.isArray(s.touches) ? s.touches : []).filter(x => rec(x) && typeof x.path === 'string' && typeof x.hits === 'number') as Touch[],
     tests: rec(s.tests) && typeof s.tests.pass === 'number' && typeof s.tests.fail === 'number' ? { pass: s.tests.pass, fail: s.tests.fail, cmd: String(s.tests.cmd ?? '') } : null,
     tasks: (Array.isArray(s.tasks) ? s.tasks : []).filter(x => rec(x) && typeof x.id === 'string' && typeof x.title === 'string' && ['queued', 'running', 'done'].includes(x.status as string)) as Task[],
-    asks: (Array.isArray(s.asks) ? s.asks : []).filter(x => rec(x) && typeof x.who === 'string' && typeof x.msg === 'string') as Ask[],
     burn: (Array.isArray(s.burn) ? s.burn : []).filter(x => rec(x) && typeof x.at === 'number' && typeof x.v === 'number') as Sample[],
     quota: (Array.isArray(s.quota) ? s.quota : []).filter(x => rec(x) && typeof x.at === 'number') as Quota[],
     graph: Array.isArray(s.graph) ? s.graph.filter((x): x is string => typeof x === 'string') : [],

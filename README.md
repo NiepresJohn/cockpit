@@ -15,7 +15,7 @@ A mod for Claude Code, written in TypeScript and React (Ink).
 - **Meters:** 5-hour and 7-day limits with a reset countdown, context left with a short history sparkline, cost, turn timer, and run stats (turns, tool calls, edits). Bars are solid segments coloured by severity.
 - **Agents:** while subagents run, one row each with a clock and its latest tool call. Finished agents stay briefly, newest first.
 - **Frame:** a titled panel with cyan corners; the border turns red when any limit passes 90% and flashes green when a turn or agent finishes.
-- **Mission control:** `/cockpit mission` opens Cockpit's side pane with what the card does not show: agent swarm, timeline, tool stream, git graph and changed files, file heatmap, burn chart and runout forecast, test matrix, task board and pending permissions. Its buttons abort the turn, reset, or inject simulated data.
+- **Mission control:** `/cockpit mission` opens Cockpit's side pane with what the card does not show: agent swarm, timeline, tool stream, git graph and changed files, file heatmap, burn chart and runout forecast, test matrix, task board. Its buttons abort the turn or reset.
 - **Toasts:** a notification when a limit crosses 85% or 95%.
 
 ## Layout by width
