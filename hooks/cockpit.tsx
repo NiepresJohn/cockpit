@@ -89,6 +89,8 @@ let closedByUser = false
 
 // The engine unmounts a card that fails once (a stall can overrun its one-second budget) and never retries that
 // key: a new key brings it back. After MAX_FAULTS the static line stays until a reload.
+// Trial: draw into the strip the engine reserves for the band's [-], to close the gap beside a docked pane.
+const SPILL = 4
 const MAX_FAULTS = 3
 let faults = 0
 
@@ -433,10 +435,10 @@ export const register: Register = (on, options) => {
       <els.Client
         key={`card-${faults}`}
         module="./card.tsx"
-        width={W}
+        width={W + SPILL}
         height={cardRows(W, agents)}
         props={{
-          width: W,
+          width: W + SPILL,
           now,
           colors: COLORS,
           running: s.running,
