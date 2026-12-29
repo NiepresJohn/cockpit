@@ -13,7 +13,10 @@ export type Agent = {
   steps: number
   ctx: number
 }
-export type Where = { repo: string; branch: string; add: number; del: number; untracked: number; ahead: number; behind: number }
+export type DiffFile = { path: string; add: number; del: number }
+export type LogEntry = { tag: string; who: string; msg: string }
+export type Touch = { path: string; hits: number }
+export type Where = { files: DiffFile[]; repo: string; branch: string; add: number; del: number; untracked: number; ahead: number; behind: number }
 export type LastTurn = { ms: number; edits: number }
 export type State = {
   model: string
@@ -35,7 +38,14 @@ export type State = {
   tools: number
   turns: number
   startedAt: number
+  /** Newest first. */
+  log: LogEntry[]
+  touches: Touch[]
 }
+
+export const LOG_LEN = 30
+export const TOUCH_LEN = 40
+export const DIFF_FILES = 6
 
 export const EMPTY: State = {
   model: '',
@@ -49,13 +59,15 @@ export const EMPTY: State = {
   ctxWindow: 0,
   cost: null,
   limits: [],
-  where: { repo: '', branch: '', add: 0, del: 0, untracked: 0, ahead: 0, behind: 0 },
+  where: { files: [], repo: '', branch: '', add: 0, del: 0, untracked: 0, ahead: 0, behind: 0 },
   agents: [],
   lastTurn: null,
   hist: [],
   tools: 0,
   turns: 0,
   startedAt: 0,
+  log: [],
+  touches: [],
 }
 
 /** Tokyo-night palette, the one Cockpit ships with. */
@@ -66,9 +78,9 @@ export const COLORS = {
   purple: '#bb9af7',
   amber: '#e0af68',
   red: '#f7768e',
-  dim: '#8089b3',
-  faint: '#5a6385',
-  text: '#c0caf5',
+  dim: '#64748b',
+  faint: '#334155',
+  text: '#cbd5e1',
 }
 export type Colors = typeof COLORS
 
@@ -108,6 +120,7 @@ export const restore = (stored: unknown): State => {
       .filter(l => rec(l) && typeof l.kind === 'string' && typeof l.pct === 'number' && Number.isFinite(l.pct))
       .map(l => ({ kind: l.kind as string, pct: l.pct as number, resetsAt: typeof l.resetsAt === 'string' ? l.resetsAt : null })),
     where: {
+      files: (Array.isArray(w.files) ? w.files : []).filter(f => rec(f) && typeof f.path === 'string' && typeof f.add === 'number' && typeof f.del === 'number') as DiffFile[],
       repo: typeof w.repo === 'string' ? w.repo : '',
       branch: typeof w.branch === 'string' ? w.branch : '',
       add: wn('add'),
@@ -134,6 +147,8 @@ export const restore = (stored: unknown): State => {
     tools: num('tools'),
     turns: num('turns'),
     startedAt: num('startedAt'),
+    log: (Array.isArray(s.log) ? s.log : []).filter(x => rec(x) && typeof x.tag === 'string' && typeof x.who === 'string' && typeof x.msg === 'string') as LogEntry[],
+    touches: (Array.isArray(s.touches) ? s.touches : []).filter(x => rec(x) && typeof x.path === 'string' && typeof x.hits === 'number') as Touch[],
   }
 }
 
@@ -289,6 +304,31 @@ export const addAgent = (agents: Agent[], next: Agent): Agent[] => {
   return all
 }
 
+/** The biggest changed files from `git diff --numstat`. */
+export const diffFiles = (numstat: string): DiffFile[] =>
+  numstat
+    .split('\n')
+    .map(line => line.split('\t'))
+    .filter(p => p.length >= 3)
+    .map(([a, d, ...path]) => ({ path: clip(path.join(' '), 80), add: Number(a) || 0, del: Number(d) || 0 }))
+    .sort((x, y) => y.add + y.del - (x.add + x.del))
+    .slice(0, DIFF_FILES)
+
+/** Count one more touch of a file, most touched first. */
+export const touch = (list: Touch[], path: string): Touch[] => {
+  const hits = (list.find(t => t.path === path)?.hits ?? 0) + 1
+  return [{ path, hits }, ...list.filter(t => t.path !== path)].sort((a, b) => b.hits - a.hits).slice(0, TOUCH_LEN)
+}
+
+/** Turns until the context is full at the average growth of the recent turns; null when it is not growing. */
+export const turnsToFull = (hist: number[]): number | null => {
+  const recent = hist.slice(-6)
+  const first = recent[0]
+  const last = recent[recent.length - 1]
+  if (first === undefined || last === undefined || recent.length < 2 || last <= first) return null
+  return Math.ceil((100 - last) / ((last - first) / (recent.length - 1)))
+}
+
 /** `git rev-list --left-right --count @{u}...HEAD` output → commits behind/ahead of upstream. */
 export const aheadBehind = (out: string) => {
   const [b, a] = out.trim().split(/\s+/)
@@ -304,7 +344,7 @@ export const sweepAgents = (agents: Agent[], now: number): Agent[] =>
     ? agents.map(a => (a.status === 'running' && now - a.since > STALE_AGENT_MS ? { ...a, status: 'stopped' as const, endAt: now } : a))
     : agents
 
-export const VERBS = ['open', 'close', 'reset', 'demo'] as const
+export const VERBS = ['open', 'close', 'reset', 'demo', 'mission'] as const
 export const isVerb = (v: string): v is (typeof VERBS)[number] => (VERBS as readonly string[]).includes(v)
 
 /** Last path segment; Windows cwds use backslashes, git's own output uses slashes. */
@@ -329,6 +369,7 @@ export const readWhere = async (git: Git, cwd: string): Promise<Where> => {
     repo: clip(baseName(top), 64),
     branch: (await git('branch', '--show-current')) || (hasHead ? await git('rev-parse', '--short', 'HEAD') : ''),
     ...diffTotals(numstat),
+    files: diffFiles(numstat),
     untracked,
     ...aheadBehind(await git('rev-list', '--left-right', '--count', '@{u}...HEAD')),
   }

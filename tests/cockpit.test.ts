@@ -122,7 +122,7 @@ test('misc edges: clip, compact, doing on odd input, restore keeps partial where
   expect(compact(999)).toBe('999')
   expect(doing('Read', null)).toBe('Read')
   expect(doing('Grep', { input: { pattern: 'foo' } })).toBe('Grep foo')
-  expect(restore({ where: { repo: 'r' } }).where).toEqual({ repo: 'r', branch: '', add: 0, del: 0, untracked: 0, ahead: 0, behind: 0 })
+  expect(restore({ where: { repo: 'r' } }).where).toEqual({ files: [], repo: 'r', branch: '', add: 0, del: 0, untracked: 0, ahead: 0, behind: 0 })
   expect(modelName('totally-unknown-model-id-that-is-long')).toBe('totally-unknown-model…')
 })
 
@@ -193,7 +193,7 @@ test('baseName handles Windows and POSIX paths and trailing separators', () => {
 
 test('readWhere outside a repo returns the folder name only', async () => {
   const where = await readWhere(async () => '', 'C:\\Users\\me\\notes')
-  expect(where).toEqual({ repo: 'notes', branch: '', add: 0, del: 0, untracked: 0, ahead: 0, behind: 0 })
+  expect(where).toEqual({ files: [], repo: 'notes', branch: '', add: 0, del: 0, untracked: 0, ahead: 0, behind: 0 })
 })
 
 test('readWhere reads repo, branch, diff, untracked files and upstream distance', async () => {
@@ -205,7 +205,7 @@ test('readWhere reads repo, branch, diff, untracked files and upstream distance'
     'branch --show-current': 'feat/x',
     'rev-list --left-right --count @{u}...HEAD': '1\t2',
   }), 'C:\dev\my-app\src')
-  expect(w).toEqual({ repo: 'my-app', branch: 'feat/x', add: 5, del: 1, untracked: 2, ahead: 2, behind: 1 })
+  expect(w).toEqual({ files: [{ path: 'a.ts', add: 3, del: 1 }, { path: 'b.ts', add: 2, del: 0 }, { path: 'img.png', add: 0, del: 0 }], repo: 'my-app', branch: 'feat/x', add: 5, del: 1, untracked: 2, ahead: 2, behind: 1 })
 })
 
 test('readWhere counts staged and unstaged changes in a repo with no commit yet', async () => {

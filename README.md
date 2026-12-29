@@ -12,9 +12,10 @@ A mod for Claude Code, written in TypeScript and React (Ink).
 
 - **Header:** model, effort gauge, repo, branch, uncommitted diff (`+add −del`, `?n` untracked files, or `✓ clean`) and commits ahead/behind upstream.
 - **Activity line:** a spinner plus what the model is doing right now (`$ npm test`, `Edit hooks/lib.ts`). Secrets such as bearer tokens are redacted.
-- **Meters:** 5-hour and 7-day limits with a reset countdown, context left with a short history sparkline, cost, turn timer, and run stats (turns, tool calls, edits). Bars use eighth-block gradients and pulse above 85%.
+- **Meters:** 5-hour and 7-day limits with a reset countdown, context left with a short history sparkline, cost, turn timer, and run stats (turns, tool calls, edits). Bars are solid segments coloured by severity.
 - **Agents:** while subagents run, one row each with a clock and its latest tool call. Finished agents stay briefly, newest first.
-- **Frame:** the card sits in a border with a slow gradient that drifts while the model works and flashes green when a turn or agent finishes.
+- **Frame:** a titled panel with cyan corners; the border turns red when any limit passes 90% and flashes green when a turn or agent finishes.
+- **Mission Control:** `/cockpit mission` opens a pane with gauges, burn forecast, agents, timeline, tool stream, git diff heat and a file heatmap.
 - **Toasts:** a notification when a limit crosses 85% or 95%.
 
 ## Layout by width
@@ -50,13 +51,14 @@ Update with `claude plugin marketplace update cockpit`. Remove with `claude plug
 
 ## Commands
 
-`/cockpit [open|close|reset|demo]`
+`/cockpit [open|close|reset|demo|mission]`
 
 | Verb | Effect |
 |---|---|
 | `open` | Show the card (default). |
 | `close` | Hide it. |
 | `reset` | Clear tracked state: agents, history, stats. |
+| `mission` | Open the Mission Control pane. |
 | `demo` | Load fake data so you can preview the layout. The next real event overwrites parts of it; `reset` clears it. |
 
 ## Settings
@@ -70,6 +72,7 @@ Update with `claude plugin marketplace update cockpit`. Remove with `claude plug
 
 - `hooks/cockpit.tsx`: hook handlers, state, git polling, pane sizing, the `/cockpit` command.
 - `hooks/card.tsx`: the animated card (client module).
+- `hooks/mission.tsx`: the Mission Control pane.
 - `hooks/lib.ts`: pure helpers (formatting, countdowns, threshold crossing, agent bookkeeping, row math).
 - `tests/cockpit.test.ts`: plugin tests.
 - `types/index.d.ts`: host API types.

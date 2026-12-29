@@ -48,8 +48,7 @@ const FLASH_TICKS = 16
 const COMPACT = 84
 const WIDE = 110
 const LABEL = 5
-// Eighths for the partial cell of a bar, and vertical eighths for sparklines.
-const EIGHTHS = ' ▏▎▍▌▋▊▉'
+// Vertical eighths for sparklines.
 const SPARK = '▁▂▃▄▅▆▇█'
 const spark = (v: number[], set = SPARK) => v.map(n => set[Math.min(7, Math.max(0, Math.round((n / 100) * 7)))]).join('')
 const SPIN = '⣾⣽⣻⢿⡿⣟⣯⣷'
@@ -87,36 +86,6 @@ const scanner = (tick: number, ascii = false) => {
 const ELL = { v: '…' }
 const cut = (s: string, n: number) => (n <= 0 ? '' : s.length > n ? `${s.slice(0, Math.max(0, n - 1))}${ELL.v}` : s)
 
-// Colour maths for the animated frame. Non-hex theme colours can't be blended: they snap to the nearer end.
-// The frame is redrawn four times a second and a render has one second in all: parse each colour once.
-const PARSED = new Map<string, [number, number, number] | null>()
-const rgb = (c: string): [number, number, number] | null => {
-  const hit = PARSED.get(c)
-  if (hit !== undefined) return hit
-  const m = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(c)
-  const h = m ? (m[1].length === 3 ? m[1].replace(/./g, x => x + x) : m[1]) : ''
-  const out: [number, number, number] | null = m ? [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4), 16)] : null
-  if (PARSED.size >= 4096) PARSED.clear() // blends snap to 16 levels a channel, so this is never reached in practice
-  PARSED.set(c, out)
-  return out
-}
-// Blends snap to 16 levels per channel: neighbouring border cells then share a colour and draw as one run.
-const HEX = Array.from({ length: 256 }, (_, v) => (v & 0xf0).toString(16).padStart(2, '0'))
-const lerp = (a: string, b: string, t: number) => {
-  t = Math.max(0, Math.min(1, t))
-  const x = rgb(a)
-  const y = rgb(b)
-  if (!x || !y) return t < 0.5 ? a : b
-  return '#' + HEX[Math.round(x[0] + (y[0] - x[0]) * t)] + HEX[Math.round(x[1] + (y[1] - x[1]) * t)] + HEX[Math.round(x[2] + (y[2] - x[2]) * t)]
-}
-// A looping gradient: u in [0,1) walks through the stops and back to the first.
-const gradient = (stops: string[], u: number) => {
-  const n = stops.length
-  const f = (((u % 1) + 1) % 1) * n
-  const i = Math.floor(f)
-  return lerp(stops[i % n], stops[(i + 1) % n], f - i)
-}
-
 const Card: ClientModule<Props, State> = (raw, surface) => {
   // The host half may still be the pre-reload version for a while: default every newer prop.
   const p: Props = { hist: [], ascii: false, tools: 0, turns: 0, startedAt: 0, ahead: 0, behind: 0, untracked: 0, ...raw }
@@ -152,8 +121,8 @@ const Card: ClientModule<Props, State> = (raw, surface) => {
   const spin = spinSet[Math.floor(ref.ticks / (A ? 2 : 1)) % spinSet.length]
   // ASCII mode swaps every block, braille and arrow glyph for a plain stand-in.
   const G = A
-    ? { full: '#', empty: '-', eighths: ' =====+=', up: '^', down: 'v', idle: 'o', branch: '@', home: '~', sparkSet: '_.-:=+*#', rule: '-', minus: '-', dot: '.', pipe: '|', on: '#', off: '-', star: '*', chev: '>', clock: 't', reset: '~', check: '+', dash: '-', done: '+', failed: 'x', stopped: '#' }
-    : { full: '█', empty: '░', eighths: EIGHTHS, up: '↑', down: '↓', idle: '◇', branch: '⎇', home: '⌂', sparkSet: SPARK, rule: '╌', minus: '−', dot: '·', pipe: '│', on: '▮', off: '▯', star: '✦', chev: '❯', clock: '⏱', reset: '↻', check: '✓', dash: '—', done: '✓', failed: '✗', stopped: '■' }
+    ? { up: '^', down: 'v', idle: 'o', branch: '@', home: '~', sparkSet: '_.-:=+*#', rule: '-', minus: '-', dot: '.', pipe: '|', on: '#', off: '-', star: '*', chev: '>', clock: 't', reset: '~', check: '+', dash: '-', done: '+', failed: 'x', stopped: '#' }
+    : { up: '↑', down: '↓', idle: '◇', branch: '⎇', home: '⌂', sparkSet: SPARK, rule: '╌', minus: '−', dot: '·', pipe: '│', on: '▮', off: '▯', star: '✦', chev: '❯', clock: '⏱', reset: '↻', check: '✓', dash: '—', done: '✓', failed: '✗', stopped: '■' }
   const nowLocal = p.now + (ref.ticks - ref.baseTick) * TICK_MS
   const effortN = Math.max(0, Math.min(4, Math.round(p.effortN) || 0))
   const heat = (v: number) => (v >= 90 ? C.red : v >= 70 ? C.amber : C.green)
@@ -189,19 +158,15 @@ const Card: ClientModule<Props, State> = (raw, surface) => {
     const room = colW - LABEL - readout.length
     const withTail = room - (tail ? tail.length + 1 : 0) >= 5
     const barW = Math.max(5, Math.min(W >= WIDE ? 24 : 14, withTail ? room - tail.length - 1 : room))
-    const eighths = m.pct === null ? 0 : Math.round((Math.min(100, m.pct) / 100) * barW * 8)
-    const full = Math.floor(eighths / 8)
-    const part = eighths % 8
-    const cells = Array.from({ length: full }, (_, i) => (
-      <Text key={i} color={heat(((i + 1) / barW) * 100)}>{G.full}</Text>
-    ))
+    const full = m.pct === null ? 0 : Math.round((Math.min(100, Math.max(0, m.pct)) / 100) * barW)
+    // Segmented bar in one colour by severity; context is purple until it alerts.
+    const tone = label === 'CTX' && (m.pct ?? 0) < 90 ? C.purple : heat(m.pct ?? 0)
     return (
       <Text wrap="truncate">
         <Text color={C.dim} bold>{label.padEnd(LABEL)}</Text>
-        {cells}
-        {part > 0 ? <Text color={heat(((full + 1) / barW) * 100)}>{G.eighths[part]}</Text> : null}
-        <Text color={C.faint}>{G.empty.repeat(Math.max(0, barW - full - (part > 0 ? 1 : 0)))}</Text>
-        <Text color={m.pct === null ? C.faint : heat(m.pct)} bold>{readout}</Text>
+        <Text color={tone}>{G.on.repeat(full)}</Text>
+        <Text color={C.faint}>{(A ? G.off : G.on).repeat(barW - full)}</Text>
+        <Text color={m.pct === null ? C.faint : tone} bold>{readout}</Text>
         {withTail && tail ? <Text color={C.dim}>{` ${tail}`}</Text> : null}
       </Text>
     )
@@ -303,8 +268,8 @@ const Card: ClientModule<Props, State> = (raw, surface) => {
       </Text>
       <Text wrap="truncate">
         <Text color={C.faint}>{`${G.rule.repeat(3)} `}</Text>
-        <Text color={C.dim} bold>{'USAGE'}</Text>
-        <Text color={C.faint}>{` ${G.rule.repeat(Math.max(0, inner - 12))}`}</Text>
+        <Text color={C.dim} bold>{'TELEMETRY'}</Text>
+        <Text color={C.faint}>{` ${G.rule.repeat(Math.max(0, inner - 16))}`}</Text>
       </Text>
       {pair(meter('5H', p.five), meter('7D', p.week))}
       {pair(meter('CTX', p.ctx), cost)}
@@ -333,72 +298,36 @@ const Card: ClientModule<Props, State> = (raw, surface) => {
     </Box>
   )
 
-  // ---- Animated frame -------------------------------------------------------------------------------------------
-  const warn = Math.max(p.ctx.pct ?? 0, p.five.pct ?? 0, p.week.pct ?? 0)
-  const warnColor = warn >= 90 ? C.red : warn >= 70 ? C.amber : ''
-  const base = warnColor || (p.running ? C.accent : C.faint)
+  // ---- Panel frame: solid border, title set into it, cyan corner brackets --------------------------------------
+  const alert = Math.max(p.ctx.pct ?? 0, p.five.pct ?? 0, p.week.pct ?? 0) >= 90
+  const border = ref.ticks - ref.flashFrom < FLASH_TICKS ? C.green : alert ? C.red : C.faint
   const rows = 6 + (running > 0 ? 1 + Math.min(6, p.agents.length) : 0)
-  const P = 2 * FW + 2 * rows
-  const t = ref.ticks
-  const flash = Math.max(0, 1 - (t - ref.flashFrom) / FLASH_TICKS)
-  const breathe = 0.55 + 0.45 * Math.sin(t * 0.18)
-  const head = (t * 1.5) % P
-  // Colour of perimeter cell idx (clockwise from the top-left corner).
-  const stops = warnColor ? [warnColor, lerp(warnColor, C.text, 0.4), warnColor] : [C.accent, C.purple, C.cyan]
-  const cellColor = (idx: number) => {
-    let c = base
-    if (p.running) {
-      const wave = gradient(stops, idx / P - t * 0.015)
-      c = lerp(base, wave, breathe)
-      const d = (((head - idx) % P) + P) % P
-      if (d < 7) c = lerp(C.text, c, d / 7)
-    }
-    return flash > 0 ? lerp(c, C.green, flash) : c
-  }
-  const chars = A ? { tl: '+', tr: '+', bl: '+', br: '+', h: '-', v: '|', dot: '*' } : { tl: '╭', tr: '╮', bl: '╰', br: '╯', h: '─', v: '│', dot: '●' }
-  const edge = (len: number, idxOf: (c: number) => number, left: string, right: string, label: string, dots: number[]) => {
-    // Neighbouring cells of one colour are drawn as one run: an idle edge is three elements, not one per column.
-    const cells = []
-    let run = ''
-    let runColor = ''
-    let runBold = false
-    for (let c = 0; c < len; c++) {
-      const isLabel = c >= 3 && c < 3 + label.length
-      const isDot = dots.includes(c)
-      const ch = c === 0 ? left : c === len - 1 ? right : isDot ? chars.dot : isLabel ? label[c - 3] : chars.h
-      const color = isDot ? C.cyan : isLabel ? (p.running ? C.text : C.dim) : cellColor(idxOf(c))
-      const bold = isLabel || isDot
-      if (run && (color !== runColor || bold !== runBold)) {
-        cells.push(<Text key={c} color={runColor} bold={runBold}>{run}</Text>)
-        run = ''
-      }
-      run += ch
-      runColor = color
-      runBold = bold
-    }
-    if (run) cells.push(<Text key={len} color={runColor} bold={runBold}>{run}</Text>)
-    return <Text wrap="truncate">{cells}</Text>
-  }
-  const topLabel = ' cockpit '
-  const botLabel = running > 0 ? ` ${running} agent${running === 1 ? '' : 's'} ` : p.running ? ' working ' : ' idle '
-  // Each running agent is a dot sliding along the bottom edge, clear of the label.
-  const dotFrom = 3 + botLabel.length + 1
-  const dotSpan = FW - 1 - dotFrom
-  const dots = dotSpan > 0 ? p.agents.filter(a => a.status === 'running').slice(0, 6).map((_, i) => dotFrom + ((t * (1 + (i % 3)) + i * 9) % dotSpan)) : []
-  const side = (idxOf: (r: number) => number) => (
+  const chars = A ? { tl: '+', tr: '+', bl: '+', br: '+', h: '-', v: '|' } : { tl: '┌', tr: '┐', bl: '└', br: '┘', h: '─', v: '│' }
+  const top = cut(A ? ' * cockpit // claude code bridge ' : ' ◈ cockpit // claude code bridge ', FW - 4)
+  const bottom = cut(running > 0 ? ` ${running} agent${running === 1 ? '' : 's'} ` : p.running ? ' working ' : ' idle ', FW - 4)
+  const side = (
     <Box flexDirection="column" width={1} flexShrink={0}>
-      {Array.from({ length: rows }, (_, r) => <Text key={r} color={cellColor(idxOf(r))} bold>{chars.v}</Text>)}
+      {Array.from({ length: rows }, (_, r) => <Text key={r} color={border}>{chars.v}</Text>)}
     </Box>
   )
   return (
     <Box flexDirection="column" width={FW}>
-      {edge(FW, c => c, chars.tl, chars.tr, topLabel, [])}
+      <Text wrap="truncate">
+        <Text color={C.cyan} bold>{chars.tl + chars.h}</Text>
+        <Text color={C.cyan} bold>{top}</Text>
+        <Text color={border}>{chars.h.repeat(Math.max(0, FW - 3 - top.length)) + chars.tr}</Text>
+      </Text>
       <Box>
-        {side(r => P - 1 - r)}
+        {side}
         {body}
-        {side(r => FW + r)}
+        {side}
       </Box>
-      {edge(FW, c => FW + rows + (FW - 1 - c), chars.bl, chars.br, botLabel, dots)}
+      <Text wrap="truncate">
+        <Text color={border}>{chars.bl + chars.h}</Text>
+        <Text color={C.dim}>{bottom}</Text>
+        <Text color={border}>{chars.h.repeat(Math.max(0, FW - 5 - bottom.length))}</Text>
+        <Text color={C.cyan} bold>{chars.h + chars.br}</Text>
+      </Text>
     </Box>
   )
 }

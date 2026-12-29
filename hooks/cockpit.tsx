@@ -5,6 +5,8 @@ import {
   COLORS,
   EDIT_TOOLS,
   EMPTY,
+  LOG_LEN,
+  touch,
   addAgent,
   agentCounts,
   agentStatusFor,
@@ -32,6 +34,9 @@ import {
   windowLabel,
 } from './lib'
 import type { Agent, State } from './lib'
+import { mission } from './mission'
+
+const PANE = 'mission-control'
 
 const store = atom({ plugin: 'cockpit', key: 'state' } as const, EMPTY)
 
@@ -140,7 +145,7 @@ export const register: Register = (on, options) => {
     await safe(() => $.command.register({
       name: 'cockpit',
       description: 'Cockpit, the live session card: open, close or reset it',
-      argumentHint: '[open|close|reset|demo]',
+      argumentHint: '[open|close|reset|demo|mission]',
     }))
     // A host without usage (headless, an SDK host, a session not yet bound) just starts without it.
     await safe(async () => {
@@ -169,6 +174,10 @@ export const register: Register = (on, options) => {
       isShown = false
       return { text: 'Cockpit closed.' }
     }
+    if (verb === 'mission') {
+      await $.ui.open({ id: PANE, title: 'Mission Control' })
+      return { text: 'Mission Control opened.' }
+    }
     if (verb === 'demo') {
       const now = await $.clock.now()
       const iso = (mins: number) => new Date(now + mins * 60000).toISOString()
@@ -182,7 +191,7 @@ export const register: Register = (on, options) => {
           { kind: 'five_hour', pct: 72, resetsAt: iso(134) },
           { kind: 'seven_day', pct: 91, resetsAt: iso(3 * 1440 + 240) },
         ],
-        where: { repo: 'my-app', branch: 'feat/search', add: 128, del: 37, untracked: 2, ahead: 2, behind: 1 },
+        where: { files: [{ path: 'src/components/Search.tsx', add: 58, del: 12 }, { path: 'src/hooks/useQuery.ts', add: 34, del: 8 }], repo: 'my-app', branch: 'feat/search', add: 128, del: 37, untracked: 2, ahead: 2, behind: 1 },
         agents: [
           agent('d1', 'code-reviewer', 'running', 'Read src/components/Search.tsx', 62),
           agent('d2', 'security-reviewer', 'running', '$ grep -rn userId', 41),
@@ -190,6 +199,12 @@ export const register: Register = (on, options) => {
           agent('d4', 'e2e-runner', 'failed', 'timeout waiting for :5000', 90),
         ],
         lastTurn: { ms: 83000, edits: 3 }, hist: [22, 30, 41, 38, 55, 63, 70, 74, 81, 88], tools: 142, turns: 17, startedAt: now - 4320000,
+        log: [
+          { tag: 'READ', who: 'code-reviewer', msg: 'Read src/components/Search.tsx' },
+          { tag: 'BASH', who: 'security-reviewer', msg: '$ grep -rn userId src/' },
+          { tag: 'FAIL', who: 'e2e-runner', msg: 'timeout waiting for :5000' },
+        ],
+        touches: [{ path: 'src/components/Search.tsx', hits: 34 }, { path: 'src/api/search.ts', hits: 22 }, { path: 'package.json', hits: 9 }],
       }))
       return { text: 'Cockpit demo loaded (fake data). /cockpit reset to clear; the next real event overwrites parts of it.' }
     }
@@ -265,6 +280,15 @@ export const register: Register = (on, options) => {
       const isEdit = didRun && ran.isError !== true && EDIT_TOOLS.has(tool)
       if (didRun && tool !== 'SubagentHandback') await patch($, s => ({ tools: s.tools + 1 }))
       if (isEdit) await patch($, s => ({ edits: s.edits + 1 }))
+      if (tool === 'SubagentHandback') return
+      const tag = !didRun ? 'DENY' : ran.isError === true ? 'FAIL' : isEdit ? 'EDIT' : tool.slice(0, 5).toUpperCase()
+      const call = e as unknown as { file_path?: unknown; input?: { file_path?: unknown } }
+      const file = call.input?.file_path ?? call.file_path
+      const path = didRun && typeof file === 'string' ? clip(scrub(file.split(/[\\/]/).slice(-3).join('/')), 80) : ''
+      await patch($, s => ({
+        log: [{ tag, who: clip(s.agents.find(a => a.id === e.agentId)?.name || (e.agentId ? 'agent' : 'main'), 18), msg: line }, ...s.log].slice(0, LOG_LEN),
+        ...(path ? { touches: touch(s.touches, path) } : {}),
+      }))
       if (moved || isEdit || tool === 'Bash') void probeWhere($)
     })
     return ran
@@ -311,6 +335,13 @@ export const register: Register = (on, options) => {
   on('ui.fault', ($, e, next) => {
     if (e.element === `card-${faults}`) faults += 1
     return next(e)
+  })
+
+  on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
+    const els = $.ui.resolve(e)
+    // Times move when a tool call writes state; the pane has no clock of its own.
+    const [s, now] = await Promise.all([load($), $.clock.now()])
+    return mission(els, s, now, e.props.bodyColumns, ascii)
   })
 
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
